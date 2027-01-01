@@ -1,8 +1,11 @@
+import asyncio
+
 import pytest
 
 from understudy import (
     Cassette,
     CassetteExhausted,
+    CassetteIntegrityError,
     CassetteMismatch,
     PassthroughRecorder,
     RecordedError,
@@ -162,3 +165,85 @@ def test_session_from_env_builds_a_recorder_and_a_passthrough(tmp_path):
     rec.close()
     assert path.exists()
     assert isinstance(session_from_env({}), PassthroughRecorder)
+    assert isinstance(session_from_env({"UNDERSTUDY_CASSETTE": "   "}), PassthroughRecorder)
+
+
+def test_error_messages_are_redacted(tmp_path):
+    path = tmp_path / "err.json"
+
+    def fail():
+        raise RuntimeError("failed with key sk-live-abcdefghijklmnop1234")
+
+    with Recorder(path, mode="record") as rec:
+        with pytest.raises(RuntimeError):
+            rec.tool(fail)()
+
+    raw = path.read_text(encoding="utf-8")
+    assert "sk-live-abcdefghijklmnop1234" not in raw
+    assert "[redacted]" in raw
+
+
+def test_replay_refuses_tampered_cassette_by_default(tmp_path):
+    path = tmp_path / "c.json"
+    with Recorder(path, mode="record") as rec:
+        rec.tool(lambda: {"ok": True})()
+
+    import json
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["entries"][0]["result"] = {"ok": False}
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(CassetteIntegrityError):
+        Recorder(path, mode="replay")
+
+
+def test_replay_returns_deep_copy_so_mutation_cannot_break_chain(tmp_path):
+    path = tmp_path / "c.json"
+    with Recorder(path, mode="record") as rec:
+        rec.tool(lambda: {"items": [1, 2]})()
+
+    with Recorder(path, mode="replay") as rec:
+        first = rec.tool(lambda: {})()
+        first["items"].append(999)
+        rec.reset()
+        second = rec.tool(lambda: {})()
+        assert second == {"items": [1, 2]}
+        assert rec.cassette.verify().ok
+
+
+def test_redacted_value_mismatch_explains_reason(tmp_path):
+    path = tmp_path / "c.json"
+
+    def call(api_key):
+        return "ok"
+
+    with Recorder(path, mode="record") as rec:
+        rec.tool(call)(api_key="sk-first-secret-key-123456")
+
+    with Recorder(path, mode="replay") as rec:
+        with pytest.raises(CassetteMismatch) as caught:
+            rec.tool(call)(api_key="sk-other-secret-key-654321")
+    assert "redacted value" in str(caught.value)
+
+
+def test_async_tool_record_and_replay(tmp_path):
+    path = tmp_path / "async.json"
+    calls = 0
+
+    async def fetch(city: str) -> dict:
+        nonlocal calls
+        calls += 1
+        return {"city": city, "temp": 29}
+
+    async def run_flow():
+        with Recorder(path, mode="record") as rec:
+            wrapped = rec.tool(fetch)
+            assert await wrapped("Pune") == {"city": "Pune", "temp": 29}
+
+        with Recorder(path, mode="replay") as rec:
+            wrapped = rec.tool(fetch)
+            assert await wrapped("Pune") == {"city": "Pune", "temp": 29}
+
+    asyncio.run(run_flow())
+    assert calls == 1

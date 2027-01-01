@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>understudy — Deterministic Record &amp; Replay Workbench</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">◎</div>
+        <div>
+          <div class="brand-name">understudy</div>
+          <div class="brand-sub" id="version-badge">v1.0.0 · 0 runtime deps</div>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="Primary navigation">
+        <button class="nav-item active" data-tab="overview">
+          <span class="nav-icon" aria-hidden="true">⌂</span>
+          <span>How It Works</span>
+        </button>
+        <button class="nav-item" data-tab="explorer">
+          <span class="nav-icon" aria-hidden="true">⛓</span>
+          <span>Cassette Explorer</span>
+        </button>
+        <button class="nav-item" data-tab="tamper">
+          <span class="nav-icon" aria-hidden="true">⚠</span>
+          <span>Tamper Lab</span>
+        </button>
+        <button class="nav-item" data-tab="redact">
+          <span class="nav-icon" aria-hidden="true">◈</span>
+          <span>Redaction Lab</span>
+        </button>
+        <button class="nav-item" data-tab="diff">
+          <span class="nav-icon" aria-hidden="true">⇄</span>
+          <span>Drift Diff</span>
+        </button>
+        <button class="nav-item" data-tab="simulate">
+          <span class="nav-icon" aria-hidden="true">▷</span>
+          <span>Replay Simulator</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="workspace-meta">
+          <span class="meta-label">Workspace</span>
+          <span class="meta-value" id="workspace-name">—</span>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="theme-toggle" type="button">Light mode</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div id="global-toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <!-- OVERVIEW -->
+      <section class="panel active" id="tab-overview">
+        <header class="hero">
+          <div class="hero-copy">
+            <span class="pill pill-accent">Record once · Replay forever</span>
+            <h1>Deterministic tests for code that calls the outside world.</h1>
+            <p class="lead">
+              <code>understudy</code> wraps the tools your code calls — HTTP APIs, databases,
+              model providers, shell commands — into a tamper-evident JSON cassette you commit
+              to your repo. Tests replay real recorded responses with zero network calls, and
+              a diff tells you exactly which call changed when your code drifts.
+            </p>
+            <div class="hero-actions">
+              <button class="btn btn-primary" data-goto="explorer" type="button">Inspect a cassette</button>
+              <button class="btn btn-secondary" data-goto="simulate" type="button">Try the simulator</button>
+              <button class="btn btn-ghost" data-goto="tamper" type="button">Break a hash chain</button>
+            </div>
+          </div>
+          <div class="hero-stats" id="overview-stats">
+            <div class="stat-card">
+              <div class="stat-value" id="stat-cassettes">0</div>
+              <div class="stat-label">Workspace cassettes</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-value" id="stat-schema">v1</div>
+              <div class="stat-label">Cassette schema</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-value" id="stat-keys">0</div>
+              <div class="stat-label">Default secret keys</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-value" id="stat-patterns">0</div>
+              <div class="stat-label">Secret regex rules</div>
+            </div>
+          </div>
+        </header>
+
+        <div class="card">
+          <h2>The lifecycle at a glance</h2>
+          <p class="muted">Every wrapped callable passes through the same pipeline — the mode decides whether it hits the real world or answers from the cassette.</p>
+          <div class="flow-diagram">
+            <div class="flow-step">
+              <div class="step-num">1</div>
+              <h3>Wrap tools</h3>
+              <p>Decorate sync or async callables with <code>rec.tool(fn)</code> or <code>session.tool(fn)</code>.</p>
+            </div>
+            <div class="flow-arrow" aria-hidden="true">→</div>
+            <div class="flow-step">
+              <div class="step-num">2</div>
+              <h3>Hash &amp; redact</h3>
+              <p>Compute <code>args_hash</code> from real inputs, then scrub secrets from stored args, results, errors &amp; meta.</p>
+            </div>
+            <div class="flow-arrow" aria-hidden="true">→</div>
+            <div class="flow-step">
+              <div class="step-num">3</div>
+              <h3>Seal chain</h3>
+              <p>Each entry hashes <code>prev + body</code> into a SHA-256 chain capped by <code>tail_hash</code>.</p>
+            </div>
+            <div class="flow-arrow" aria-hidden="true">→</div>
+            <div class="flow-step">
+              <div class="step-num">4</div>
+              <h3>Replay &amp; diff</h3>
+              <p>Verify integrity on load, replay deterministically (deep-copied), and diff runs call-by-call.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="card pillar">
+            <span class="pill pill-ok">Integrity</span>
+            <h3>Tamper-evident hash chain</h3>
+            <p>
+              Plain JSON dumps silently accept edits. Every entry in an <code>understudy</code>
+              cassette links to its predecessor via SHA-256, and <code>tail_hash</code> catches
+              truncation, missing tails, reordering, or edited results.
+            </p>
+            <button class="link-btn" data-goto="tamper" type="button">Open Tamper Lab →</button>
+          </div>
+          <div class="card pillar">
+            <span class="pill pill-warn">Redaction</span>
+            <h3>Safe to commit to git</h3>
+            <p>
+              Keys like <code>api_key</code>, <code>authorization</code>, and <code>password</code>
+              plus patterns like <code>sk-…</code>, <code>ghp_…</code>, <code>AKIA…</code>, and
+              <code>Bearer …</code> are scrubbed before writing to disk — including exception messages.
+            </p>
+            <button class="link-btn" data-goto="redact" type="button">Open Redaction Lab →</button>
+          </div>
+          <div class="card pillar">
+            <span class="pill pill-accent">Drift Diffs</span>
+            <h3>Reviewable run diffs</h3>
+            <p>
+              When a prompt change or refactor alters tool order, arguments, errors, or outputs,
+              <code>understudy diff</code> pinpoints each exact call — including when only a redacted
+              secret value changed.
+            </p>
+            <button class="link-btn" data-goto="diff" type="button">Open Drift Diff →</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h2>Recording modes</h2>
+            <table class="table">
+              <thead>
+                <tr><th>Mode</th><th>Live calls</th><th>Behavior</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>record</code></td><td>Always</td><td>Calls the real function and writes a new cassette (refuses overwrite unless asked).</td></tr>
+                <tr><td><code>replay</code></td><td>Never</td><td>Verifies the chain on load, replays recorded results/errors, raises on any mismatch.</td></tr>
+                <tr><td><code>auto</code></td><td>Only new</td><td>Replays existing calls, then records new calls appended after the cursor.</td></tr>
+                <tr><td><code>off</code></td><td>Always</td><td>Calls straight through with no cassette writes.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="card">
+            <h2>Quick start</h2>
+            <div class="code-block">
+              <div class="code-header">
+                <span>Python (sync or async)</span>
+                <button class="btn btn-ghost btn-xs copy-btn" data-copy="snippet-py" type="button">Copy</button>
+              </div>
+              <pre id="snippet-py">from understudy import Recorder
+
+with Recorder("cassettes/weather.json", mode="record") as rec:
+    get_weather = rec.tool(get_weather)
+    data = get_weather("Pune")
+
+with Recorder("cassettes/weather.json", mode="replay") as rec:
+    get_weather = rec.tool(get_weather)
+    same = get_weather("Pune")  # no network call</pre>
+            </div>
+            <div class="code-block">
+              <div class="code-header">
+                <span>CLI commands</span>
+                <button class="btn btn-ghost btn-xs copy-btn" data-copy="snippet-cli" type="button">Copy</button>
+              </div>
+              <pre id="snippet-cli">understudy run    --mode record --cassette c.json -- python agent.py
+understudy run    --mode replay --cassette c.json -- python agent.py
+understudy verify c.json
+understudy show   c.json --json
+understudy diff   old.json new.json
+understudy ui     --dir .</pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>What it deliberately does not do</h2>
+          <div class="grid-3 compact-list">
+            <div>
+              <strong>Not an HTTP proxy</strong>
+              <p class="muted">You explicitly wrap the callables you want captured; hidden sockets stay outside the cassette.</p>
+            </div>
+            <div>
+              <strong>Does not guess non-determinism</strong>
+              <p class="muted">Timestamps or random IDs in arguments should be seeded or stripped before the call so replay stays exact.</p>
+            </div>
+            <div>
+              <strong>No secret storage</strong>
+              <p class="muted">Redaction scrubs by key and pattern before disk writes. Add custom secret names via <code>extra_keys</code> or <code>UNDERSTUDY_REDACT</code>.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CASSETTE EXPLORER -->
+      <section class="panel" id="tab-explorer">
+        <div class="panel-header">
+          <div>
+            <h1>Cassette Explorer</h1>
+            <p class="muted">Browse cassettes in your workspace, inspect every recorded call, and verify the SHA-256 hash chain.</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-secondary btn-sm" id="refresh-cassettes" type="button">Refresh</button>
+          </div>
+        </div>
+
+        <div class="explorer-layout">
+          <div class="card cassette-list-card">
+            <h2>Workspace cassettes</h2>
+            <div id="cassette-list" class="cassette-list"></div>
+          </div>
+
+          <div class="explorer-detail">
+            <div class="card" id="explorer-summary-card">
+              <div class="empty-state" id="explorer-empty">Select a cassette on the left to inspect its chain.</div>
+              <div id="explorer-content" class="hidden">
+                <div class="detail-top">
+                  <div>
+                    <h2 id="exp-title">—</h2>
+                    <div class="muted mono small" id="exp-created">—</div>
+                  </div>
+                  <div class="badge-group">
+                    <span class="pill" id="exp-verify-badge">—</span>
+                    <button class="btn btn-secondary btn-sm" id="exp-send-tamper" type="button">Open in Tamper Lab</button>
+                    <button class="btn btn-ghost btn-sm" id="exp-send-diff" type="button">Use as Diff baseline</button>
+                  </div>
+                </div>
+                <div class="metrics-row">
+                  <div class="metric"><span class="metric-label">Calls</span><span class="metric-val" id="exp-calls">0</span></div>
+                  <div class="metric"><span class="metric-label">Failures</span><span class="metric-val" id="exp-failed">0</span></div>
+                  <div class="metric"><span class="metric-label">Duration</span><span class="metric-val" id="exp-duration">0 ms</span></div>
+                  <div class="metric metric-wide"><span class="metric-label">Tail Hash</span><span class="metric-val mono" id="exp-tail">—</span></div>
+                </div>
+
+                <h3>Hash chain</h3>
+                <div id="exp-chain" class="chain-strip"></div>
+
+                <h3>Entry details</h3>
+                <div id="exp-entry-detail" class="entry-inspector"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAMPER LAB -->
+      <section class="panel" id="tab-tamper">
+        <div class="panel-header">
+          <div>
+            <h1>Tamper Lab</h1>
+            <p class="muted">Modify, reorder, truncate, or drop the tail hash of an in-memory copy — then run the real Python <code>Cassette.verify()</code>. Disk files are never touched.</p>
+          </div>
+          <div class="header-actions">
+            <select class="select" id="tamper-source" aria-label="Select cassette for tamper lab"></select>
+            <button class="btn btn-secondary btn-sm" id="tamper-reset" type="button">Reset</button>
+          </div>
+        </div>
+
+        <div class="card tamper-banner" id="tamper-status">
+          <div class="status-dot"></div>
+          <div>
+            <strong id="tamper-status-title">Chain intact</strong>
+            <div class="muted" id="tamper-status-msg">No edits made yet.</div>
+          </div>
+          <button class="btn btn-primary btn-sm" id="tamper-reseal" type="button">Re-seal chain</button>
+        </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <span class="toolbar-label">Quick attacks:</span>
+            <button class="btn btn-danger-soft btn-sm" id="atk-edit-result" type="button">Mutate entry 0 result</button>
+            <button class="btn btn-danger-soft btn-sm" id="atk-swap" type="button">Swap entries 0 &amp; 1</button>
+            <button class="btn btn-danger-soft btn-sm" id="atk-truncate" type="button">Delete last entry</button>
+            <button class="btn btn-danger-soft btn-sm" id="atk-strip-tail" type="button">Strip tail_hash</button>
+          </div>
+          <div id="tamper-chain" class="chain-vertical"></div>
+        </div>
+
+        <div class="card">
+          <h2>Raw cassette JSON (in-memory)</h2>
+          <p class="muted">Edit any field directly and click Verify to test arbitrary tampering.</p>
+          <textarea class="code-textarea" id="tamper-json" rows="12" spellcheck="false"></textarea>
+          <div class="actions-row">
+            <button class="btn btn-primary btn-sm" id="tamper-verify-raw" type="button">Verify JSON</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- REDACTION LAB -->
+      <section class="panel" id="tab-redact">
+        <div class="panel-header">
+          <div>
+            <h1>Redaction Lab</h1>
+            <p class="muted">Test how <code>Redactor.scrub()</code> scrubs secret keys and token patterns before writing to disk while keeping <code>args_hash</code> identical for replay.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <span class="toolbar-label">Presets:</span>
+            <button class="btn btn-secondary btn-sm" data-redact-preset="llm" type="button">LLM API call</button>
+            <button class="btn btn-secondary btn-sm" data-redact-preset="cloud" type="button">AWS + GitHub + URL</button>
+            <button class="btn btn-secondary btn-sm" data-redact-preset="error" type="button">Exception message</button>
+            <button class="btn btn-secondary btn-sm" data-redact-preset="custom" type="button">Custom key (prompt)</button>
+          </div>
+
+          <div class="form-row">
+            <label for="redact-extra-keys">Extra secret keys (comma-separated, like <code>UNDERSTUDY_REDACT</code>)</label>
+            <input class="input" id="redact-extra-keys" type="text" placeholder="e.g. prompt, customer_email">
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <h3>Original input (JSON)</h3>
+              <textarea class="code-textarea" id="redact-input" rows="12" spellcheck="false"></textarea>
+              <div class="actions-row">
+                <button class="btn btn-primary btn-sm" id="redact-run" type="button">Run Redactor</button>
+              </div>
+            </div>
+            <div>
+              <h3>Stored in cassette (scrubbed)</h3>
+              <pre class="code-output" id="redact-output">—</pre>
+              <div class="hash-compare">
+                <div class="hash-box">
+                  <span class="meta-label">match hash (computed from real input)</span>
+                  <code id="redact-match-hash">—</code>
+                </div>
+                <div class="hash-box">
+                  <span class="meta-label">stored hash (if hashed after scrubbing)</span>
+                  <code id="redact-stored-hash">—</code>
+                </div>
+              </div>
+              <p class="muted small" id="redact-explain"></p>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>Default secret keys</h3>
+            <div class="chip-list" id="secret-keys-list"></div>
+          </div>
+          <div class="card">
+            <h3>Default regex patterns</h3>
+            <div class="pattern-list" id="secret-patterns-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- DRIFT DIFF -->
+      <section class="panel" id="tab-diff">
+        <div class="panel-header">
+          <div>
+            <h1>Drift Diff</h1>
+            <p class="muted">Compare two cassettes call-by-call with the real Python <code>compare()</code> engine.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <span class="toolbar-label">Presets:</span>
+            <button class="btn btn-secondary btn-sm" id="diff-preset-identical" type="button">Identical</button>
+            <button class="btn btn-secondary btn-sm" id="diff-preset-result" type="button">Result changed</button>
+            <button class="btn btn-secondary btn-sm" id="diff-preset-redacted" type="button">Redacted secret changed</button>
+            <button class="btn btn-secondary btn-sm" id="diff-preset-length" type="button">Added call &amp; tool rename</button>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <h3>Baseline cassette (JSON)</h3>
+              <textarea class="code-textarea" id="diff-baseline" rows="11" spellcheck="false"></textarea>
+            </div>
+            <div>
+              <h3>Candidate cassette (JSON)</h3>
+              <textarea class="code-textarea" id="diff-candidate" rows="11" spellcheck="false"></textarea>
+            </div>
+          </div>
+          <div class="actions-row">
+            <button class="btn btn-primary" id="diff-run" type="button">Compare cassettes</button>
+          </div>
+        </div>
+
+        <div class="card" id="diff-results-card">
+          <div class="diff-summary" id="diff-summary">Run a comparison to inspect drift.</div>
+          <div id="diff-changes"></div>
+        </div>
+      </section>
+
+      <!-- REPLAY SIMULATOR -->
+      <section class="panel" id="tab-simulate">
+        <div class="panel-header">
+          <div>
+            <h1>Replay Simulator</h1>
+            <p class="muted">Run an in-memory <code>Recorder</code> over tool calls to see how <code>record</code>, <code>replay</code>, <code>auto</code>, and <code>off</code> behave — including real exceptions.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="sim-controls">
+            <div class="mode-selector" role="group" aria-label="Recorder mode">
+              <button class="mode-btn active" data-mode="record" type="button">record</button>
+              <button class="mode-btn" data-mode="replay" type="button">replay</button>
+              <button class="mode-btn" data-mode="auto" type="button">auto</button>
+              <button class="mode-btn" data-mode="off" type="button">off</button>
+            </div>
+            <div class="actions-inline">
+              <button class="btn btn-secondary btn-sm" id="sim-add-call" type="button">+ Add call</button>
+              <button class="btn btn-ghost btn-sm" id="sim-reset-calls" type="button">Reset scenario</button>
+              <button class="btn btn-ghost btn-sm" id="sim-clear-cassette" type="button">Clear cassette</button>
+              <button class="btn btn-primary" id="sim-run" type="button">Run sequence</button>
+            </div>
+          </div>
+
+          <p class="muted small" id="sim-mode-hint">In <strong>record</strong> mode, every call runs live and writes a fresh sealed cassette.</p>
+
+          <div id="sim-calls" class="sim-calls"></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h2>Execution trace</h2>
+            <div class="sim-summary" id="sim-summary">No run executed yet.</div>
+            <div id="sim-events" class="sim-events"></div>
+          </div>
+          <div class="card">
+            <h2>Stored in-memory cassette</h2>
+            <p class="muted small" id="sim-cassette-meta">Run in <code>record</code> mode to populate the cassette, then switch to <code>replay</code>.</p>
+            <pre class="code-output" id="sim-cassette-json">null</pre>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -53,3 +53,29 @@ def test_longer_and_shorter_runs_report_added_and_removed():
 
     report = compare(candidate, baseline)
     assert report.added == ["1:b", "2:c"]
+
+
+def test_redacted_arg_hash_drift_is_explained():
+    left = Cassette()
+    left.append(
+        Entry(
+            seq=0,
+            tool="call",
+            args_hash="1" * 64,
+            args={"api_key": "[redacted]"},
+            result="ok",
+        )
+    )
+    right = Cassette()
+    right.append(
+        Entry(
+            seq=0,
+            tool="call",
+            args_hash="9" * 64,
+            args={"api_key": "[redacted]"},
+            result="ok",
+        )
+    )
+    report = compare(left, right)
+    assert report.drifted
+    assert "redacted argument changed" in report.changes[0].detail

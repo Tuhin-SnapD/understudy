@@ -19,7 +19,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import os
 import re
+import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -33,7 +36,9 @@ REDACTED = "[redacted]"
 #: Argument keys whose values never belong in a cassette.
 DEFAULT_SECRET_KEYS = (
     "api_key",
+    "api-key",
     "apikey",
+    "x-api-key",
     "access_token",
     "refresh_token",
     "token",
@@ -41,18 +46,34 @@ DEFAULT_SECRET_KEYS = (
     "api_secret",
     "client_secret",
     "password",
+    "passphrase",
     "authorization",
+    "proxy-authorization",
     "auth",
+    "bearer",
     "cookie",
     "set-cookie",
     "session_id",
+    "private_key",
+    "credential",
+    "credentials",
+    "openai_api_key",
+    "anthropic_api_key",
+    "gemini_api_key",
+    "aws_secret_access_key",
 )
 
 #: Patterns scrubbed out of string values wherever they appear.
 DEFAULT_SECRET_PATTERNS = (
     r"sk-[A-Za-z0-9_\-]{16,}",
     r"gh[pousr]_[A-Za-z0-9]{20,}",
+    r"glpat-[A-Za-z0-9_\-]{20,}",
+    r"xox[baprs]-[A-Za-z0-9\-]{10,}",
+    r"AKIA[0-9A-Z]{16}",
+    r"AIza[0-9A-Za-z_\-]{35}",
     r"(?i)bearer\s+[A-Za-z0-9._\-]{16,}",
+    r"(?i)basic\s+[A-Za-z0-9+/=]{12,}",
+    r"(?<=://)[^/\s:@]+:[^/\s:@]+(?=@)",
 )
 
 
@@ -114,13 +135,30 @@ class Redactor:
         ]
 
     def scrub(self, value: Any) -> Any:
+        return self._scrub(value, set())
+
+    def _scrub(self, value: Any, seen: set[int]) -> Any:
         if isinstance(value, dict):
-            return {
-                key: (REDACTED if str(key).lower() in self._keys else self.scrub(item))
-                for key, item in value.items()
-            }
+            obj_id = id(value)
+            if obj_id in seen:
+                return "[circular]"
+            seen.add(obj_id)
+            try:
+                return {
+                    key: (REDACTED if str(key).lower() in self._keys else self._scrub(item, seen))
+                    for key, item in value.items()
+                }
+            finally:
+                seen.discard(obj_id)
         if isinstance(value, (list, tuple)):
-            return [self.scrub(item) for item in value]
+            obj_id = id(value)
+            if obj_id in seen:
+                return "[circular]"
+            seen.add(obj_id)
+            try:
+                return [self._scrub(item, seen) for item in value]
+            finally:
+                seen.discard(obj_id)
         if isinstance(value, str):
             scrubbed = value
             for pattern in self._patterns:
@@ -172,22 +210,64 @@ class Entry:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Entry:
+        if not isinstance(data, dict):
+            raise CassetteFormatError("entry must be a JSON object")
         try:
+            raw_seq = data["seq"]
+            if isinstance(raw_seq, bool) or not isinstance(raw_seq, int):
+                raise TypeError("seq must be an integer")
+            if raw_seq < 0:
+                raise ValueError("seq must be non-negative")
+            raw_tool = data["tool"]
+            if not isinstance(raw_tool, str) or not raw_tool:
+                raise TypeError("tool must be a non-empty string")
+            raw_args_hash = data["args_hash"]
+            if not isinstance(raw_args_hash, str) or not raw_args_hash:
+                raise TypeError("args_hash must be a non-empty string")
+            raw_ok = data.get("ok", True)
+            if not isinstance(raw_ok, bool):
+                raise TypeError("ok must be a boolean")
+            raw_error = data.get("error")
+            if raw_error is not None and not isinstance(raw_error, dict):
+                raise TypeError("error must be an object or null")
+            raw_duration = data.get("duration_ms", 0.0)
+            if isinstance(raw_duration, bool):
+                raise TypeError("duration_ms must be a number")
+            duration_ms = float(0.0 if raw_duration is None else raw_duration)
+            if not math.isfinite(duration_ms) or duration_ms < 0:
+                raise ValueError("duration_ms must be finite and non-negative")
+            raw_at = data.get("at", "")
+            if raw_at is None:
+                raw_at = ""
+            if not isinstance(raw_at, str):
+                raise TypeError("at must be a string")
+            raw_prev = data.get("prev")
+            if raw_prev is None:
+                raw_prev = ""
+            if not isinstance(raw_prev, str):
+                raise TypeError("prev must be a string")
+            raw_hash = data.get("hash")
+            if raw_hash is None:
+                raw_hash = ""
+            if not isinstance(raw_hash, str):
+                raise TypeError("hash must be a string")
             return cls(
-                seq=int(data["seq"]),
-                tool=str(data["tool"]),
-                args_hash=str(data["args_hash"]),
+                seq=raw_seq,
+                tool=raw_tool,
+                args_hash=raw_args_hash,
                 args=data.get("args"),
-                ok=bool(data.get("ok", True)),
+                ok=raw_ok,
                 result=data.get("result"),
-                error=data.get("error"),
-                duration_ms=float(data.get("duration_ms") or 0.0),
-                at=str(data.get("at") or ""),
-                prev=str(data.get("prev") or GENESIS),
-                hash=str(data.get("hash") or ""),
+                error=raw_error,
+                duration_ms=duration_ms,
+                at=raw_at,
+                prev=raw_prev,
+                hash=raw_hash,
             )
         except (KeyError, TypeError, ValueError) as exc:
-            raise CassetteFormatError(f"entry is missing required fields: {exc}") from exc
+            raise CassetteFormatError(
+                f"entry is invalid or missing required fields: {exc}"
+            ) from exc
 
 
 @dataclass
@@ -253,6 +333,13 @@ class Cassette:
                     index,
                     f"entry {index} does not link to its predecessor",
                 )
+            if not entry.hash:
+                return Verification(
+                    False,
+                    len(self.entries),
+                    index,
+                    f"entry {index} is missing its hash",
+                )
             expected = digest({"prev": entry.prev, "body": entry.body()})
             if entry.hash != expected:
                 return Verification(
@@ -262,6 +349,13 @@ class Cassette:
                     f"entry {index} content does not match its hash",
                 )
             prev = entry.hash
+        if not self.tail_hash:
+            return Verification(
+                False,
+                len(self.entries),
+                len(self.entries),
+                "tail hash is missing",
+            )
         if self.tail_hash != prev:
             return Verification(
                 False,
@@ -287,16 +381,36 @@ class Cassette:
             raise CassetteFormatError("cassette must be a JSON object")
         if data.get("schema") != SCHEMA:
             raise CassetteFormatError(f"unsupported cassette schema: {data.get('schema')!r}")
-        entries = [Entry.from_dict(item) for item in data.get("entries") or []]
-        cassette = cls(
-            entries=entries, meta=data.get("meta") or {}, created_at=data.get("created_at")
-        )
-        cassette.tail_hash = str(data.get("tail_hash") or cassette.last_hash)
+        raw_entries = data.get("entries", [])
+        if raw_entries is None:
+            raw_entries = []
+        if not isinstance(raw_entries, list):
+            raise CassetteFormatError("cassette 'entries' must be a list")
+        raw_meta = data.get("meta", {})
+        if raw_meta is None:
+            raw_meta = {}
+        if not isinstance(raw_meta, dict):
+            raise CassetteFormatError("cassette 'meta' must be a JSON object")
+        raw_created = data.get("created_at")
+        if raw_created is not None and not isinstance(raw_created, str):
+            raise CassetteFormatError("cassette 'created_at' must be a string")
+        entries = [Entry.from_dict(item) for item in raw_entries]
+        cassette = cls(entries=entries, meta=raw_meta, created_at=raw_created)
+        raw_tail = data.get("tail_hash")
+        if raw_tail is None:
+            cassette.tail_hash = ""
+        elif not isinstance(raw_tail, str):
+            raise CassetteFormatError("cassette 'tail_hash' must be a string")
+        else:
+            cassette.tail_hash = raw_tail
         return cassette
 
     @classmethod
     def load(cls, path: str | Path) -> Cassette:
-        text = Path(path).read_text(encoding="utf-8")
+        try:
+            text = Path(path).read_text(encoding="utf-8")
+        except UnicodeDecodeError as exc:
+            raise CassetteFormatError(f"{path} is not valid UTF-8: {exc}") from exc
         try:
             data = json.loads(text)
         except json.JSONDecodeError as exc:
@@ -305,10 +419,21 @@ class Cassette:
 
     def save(self, path: str | Path) -> Path:
         target = Path(path)
-        if target.parent and str(target.parent) not in ("", "."):
-            target.parent.mkdir(parents=True, exist_ok=True)
+        parent = target.parent if target.parent and str(target.parent) != "" else Path(".")
+        parent.mkdir(parents=True, exist_ok=True)
         self.tail_hash = self.last_hash
-        target.write_text(
-            json.dumps(self.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        payload = (
+            json.dumps(self.to_dict(), indent=2, ensure_ascii=False, default=_json_default) + "\n"
         )
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=parent)
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_path, target)
+        except BaseException:
+            tmp_path.unlink(missing_ok=True)
+            raise
         return target

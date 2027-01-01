@@ -10,12 +10,14 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from . import __version__
 from .cassette import Cassette, CassetteFormatError
 from .diff import compare
 
 EXIT_OK = 0
 EXIT_BROKEN = 1
 EXIT_USAGE = 2
+EXIT_INTERRUPTED = 130
 
 
 def _load(path: str) -> Cassette:
@@ -38,20 +40,25 @@ def _cmd_verify(args: argparse.Namespace) -> int:
 
 def _cmd_show(args: argparse.Namespace) -> int:
     cassette = _load(args.cassette)
+    verification = cassette.verify()
     tools: dict[str, int] = {}
     failed = 0
+    total_duration_ms = 0.0
     for entry in cassette:
         tools[entry.tool] = tools.get(entry.tool, 0) + 1
         failed += 0 if entry.ok else 1
+        total_duration_ms += entry.duration_ms
     summary = {
         "path": args.cassette,
         "created_at": cassette.created_at,
         "calls": len(cassette),
         "failed": failed,
         "tools": tools,
+        "total_duration_ms": round(total_duration_ms, 3),
         "tail_hash": cassette.tail_hash,
         "meta": cassette.meta,
-        "verified": cassette.verify().ok,
+        "verified": verification.ok,
+        "verification": verification.to_dict(),
     }
     if args.json:
         print(json.dumps(summary, indent=2))
@@ -59,9 +66,14 @@ def _cmd_show(args: argparse.Namespace) -> int:
     print(f"{summary['path']}")
     print(f"  created  {summary['created_at']}")
     print(f"  calls    {summary['calls']} ({summary['failed']} recorded failures)")
+    print(f"  duration {summary['total_duration_ms']:.3f} ms")
     listing = ", ".join(f"{name} x{count}" for name, count in sorted(tools.items())) or "none"
     print(f"  tools    {listing}")
-    print(f"  verified {'yes' if summary['verified'] else 'no'}")
+    if verification.ok:
+        status = "yes"
+    else:
+        status = f"no (call {verification.broken_at}: {verification.message})"
+    print(f"  verified {status}")
     return EXIT_OK
 
 
@@ -78,7 +90,12 @@ def _cmd_diff(args: argparse.Namespace) -> int:
             print(f"added   {added}")
         for removed in report.removed:
             print(f"removed {removed}")
-        print(f"{report.identical_calls} identical, {len(report.changes)} changed")
+        parts = [f"{report.identical_calls} identical", f"{len(report.changes)} changed"]
+        if report.added:
+            parts.append(f"{len(report.added)} added")
+        if report.removed:
+            parts.append(f"{len(report.removed)} removed")
+        print(", ".join(parts))
     return EXIT_OK if not report.drifted or args.allow_drift else EXIT_BROKEN
 
 
@@ -90,20 +107,31 @@ def _cmd_run(args: argparse.Namespace) -> int:
         print("nothing to run: pass a command after --", file=sys.stderr)
         return EXIT_USAGE
     environ = dict(os.environ)
-    environ["UNDERSTUDY_CASSETTE"] = str(Path(args.cassette))
+    environ["UNDERSTUDY_CASSETTE"] = str(Path(args.cassette).resolve())
     environ["UNDERSTUDY_MODE"] = args.mode
     if args.redact:
         environ["UNDERSTUDY_REDACT"] = args.redact
+    else:
+        environ.pop("UNDERSTUDY_REDACT", None)
     if args.overwrite:
         environ["UNDERSTUDY_OVERWRITE"] = "1"
+    else:
+        environ.pop("UNDERSTUDY_OVERWRITE", None)
     completed = subprocess.run(command, env=environ, check=False)
     return completed.returncode
+
+
+def _cmd_ui(args: argparse.Namespace) -> int:
+    from .server import serve
+
+    return serve(host=args.host, port=args.port, root=args.dir, open_browser=not args.no_open)
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="understudy", description="Record tool calls once, replay them deterministically."
     )
+    parser.add_argument("--version", action="version", version=f"understudy {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     verify = sub.add_parser("verify", help="check a cassette's integrity chain")
@@ -130,6 +158,15 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--overwrite", action="store_true")
     run.add_argument("command", nargs=argparse.REMAINDER)
     run.set_defaults(func=_cmd_run)
+
+    ui = sub.add_parser("ui", help="launch the interactive local web UI")
+    ui.add_argument("--host", default="127.0.0.1", help="bind address (default: 127.0.0.1)")
+    ui.add_argument("--port", type=int, default=8765, help="port to listen on (default: 8765)")
+    ui.add_argument("--dir", default=".", help="directory to scan for cassette JSON files")
+    ui.add_argument(
+        "--no-open", action="store_true", help="do not open a browser tab automatically"
+    )
+    ui.set_defaults(func=_cmd_ui)
     return parser
 
 
@@ -138,7 +175,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
-    except (CassetteFormatError, FileNotFoundError) as exc:
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+    except (CassetteFormatError, OSError, ValueError) as exc:
         print(f"understudy: {exc}", file=sys.stderr)
         return EXIT_USAGE
 

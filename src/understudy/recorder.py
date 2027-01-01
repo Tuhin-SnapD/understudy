@@ -12,7 +12,9 @@ answer from the cassette::
 
 from __future__ import annotations
 
+import copy
 import functools
+import inspect
 import os
 import threading
 import time
@@ -20,13 +22,26 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from .cassette import Cassette, Entry, Redactor, args_digest, canonical
+from .cassette import Cassette, Entry, Redactor, Verification, args_digest, canonical
 
 MODES = ("record", "replay", "auto", "off")
 
 
 class UnderstudyError(RuntimeError):
     """Base class for recorder errors."""
+
+
+class CassetteIntegrityError(UnderstudyError):
+    """The cassette failed integrity verification."""
+
+    def __init__(self, path: str | Path | None, verification: Verification) -> None:
+        self.path = str(path) if path is not None else None
+        self.verification = verification
+        where = self.path or "cassette"
+        super().__init__(
+            f"{where} failed integrity verification at call {verification.broken_at}: "
+            f"{verification.message}"
+        )
 
 
 class CassetteMismatch(UnderstudyError):
@@ -40,12 +55,16 @@ class CassetteMismatch(UnderstudyError):
 
     def _render(self) -> str:
         lines = [f"cassette mismatch at call {self.seq}"]
+        differences = 0
         for field in ("tool", "args"):
             want = canonical(self.expected.get(field))
             got = canonical(self.actual.get(field))
             if want != got:
+                differences += 1
                 lines.append(f"  expected {field}: {want}")
                 lines.append(f"  actual   {field}: {got}")
+        if differences == 0:
+            lines.append("  reason: arguments differ in a redacted value (args_hash mismatch)")
         return "\n".join(lines)
 
     def to_dict(self) -> dict[str, Any]:
@@ -78,14 +97,16 @@ class Recorder:
         meta: dict[str, Any] | None = None,
         overwrite: bool = False,
         strict: bool = True,
+        verify: bool = True,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}, got {mode!r}")
         self.path = Path(path) if path is not None else None
         self.mode = mode
         self.strict = strict
-        self.meta = dict(meta or {})
+        self.verify = verify
         self.redactor = redactor or Redactor()
+        self.meta = self.redactor.scrub(dict(meta or {}))
         self._lock = threading.Lock()
         self._cursor = 0
         self._tools: dict[str, Callable[..., Any]] = {}
@@ -106,6 +127,10 @@ class Recorder:
                     raise FileNotFoundError(f"cannot replay {self.path}: cassette does not exist")
             else:
                 self.cassette = Cassette.load(self.path)
+                if self.verify:
+                    verification = self.cassette.verify()
+                    if not verification.ok:
+                        raise CassetteIntegrityError(self.path, verification)
 
     # -- lifecycle ---------------------------------------------------------
     def __enter__(self) -> Recorder:
@@ -116,9 +141,10 @@ class Recorder:
 
     def close(self) -> None:
         """Write the cassette if this recorder is allowed to change it."""
-        if self.mode in ("record", "auto") and self.path is not None:
-            self.cassette.meta.update(self.meta)
-            self.cassette.save(self.path)
+        with self._lock:
+            if self.mode in ("record", "auto") and self.path is not None:
+                self.cassette.meta.update(self.redactor.scrub(self.meta))
+                self.cassette.save(self.path)
 
     def reset(self) -> None:
         """Rewind replay to the first recorded call."""
@@ -132,6 +158,15 @@ class Recorder:
         def wrap(func: Callable[..., Any]) -> Callable[..., Any]:
             tool_name = name or func.__name__
             self._tools[tool_name] = func
+
+            if inspect.iscoroutinefunction(func):
+
+                @functools.wraps(func)
+                async def async_call(*args: Any, **kwargs: Any) -> Any:
+                    return await self.acall(tool_name, func, *args, **kwargs)
+
+                async_call.__understudy_tool__ = tool_name  # type: ignore[attr-defined]
+                return async_call
 
             @functools.wraps(func)
             def call(*args: Any, **kwargs: Any) -> Any:
@@ -148,11 +183,12 @@ class Recorder:
         """Run or replay one call by name."""
         key = args_digest(args, kwargs)
         with self._lock:
-            if self.mode == "off":
-                return self._invoke(name, fn, args, kwargs, None)
             if self.mode == "replay" or (self.mode == "auto" and self._cursor < len(self.cassette)):
                 entry = self._take(name, key, args, kwargs)
                 return self._answer(entry)
+            mode = self.mode
+        if mode == "off":
+            return self._invoke(name, fn, args, kwargs, None)
         return self._invoke(name, fn, args, kwargs, key)
 
     def _invoke(
@@ -184,6 +220,49 @@ class Recorder:
             self._record(name, key, args, kwargs, ok=True, result=result, started=started)
         return result
 
+    async def acall(
+        self, name: str, fn: Callable[..., Any] | None, *args: Any, **kwargs: Any
+    ) -> Any:
+        """Run or replay one async call by name."""
+        key = args_digest(args, kwargs)
+        with self._lock:
+            if self.mode == "replay" or (self.mode == "auto" and self._cursor < len(self.cassette)):
+                entry = self._take(name, key, args, kwargs)
+                return self._answer(entry)
+            mode = self.mode
+        if mode == "off":
+            return await self._ainvoke(name, fn, args, kwargs, None)
+        return await self._ainvoke(name, fn, args, kwargs, key)
+
+    async def _ainvoke(
+        self,
+        name: str,
+        fn: Callable[..., Any] | None,
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+        key: str | None,
+    ) -> Any:
+        if fn is None:
+            raise UnderstudyError(f"no callable registered for {name!r}")
+        started = time.perf_counter()
+        try:
+            result = await fn(*args, **kwargs)
+        except Exception as exc:  # noqa: BLE001 - recorded, then re-raised
+            if key is not None:
+                self._record(
+                    name,
+                    key,
+                    args,
+                    kwargs,
+                    ok=False,
+                    error={"type": type(exc).__name__, "message": str(exc)},
+                    started=started,
+                )
+            raise
+        if key is not None:
+            self._record(name, key, args, kwargs, ok=True, result=result, started=started)
+        return result
+
     def _record(
         self,
         name: str,
@@ -197,17 +276,18 @@ class Recorder:
         started: float,
     ) -> Entry:
         stored_args = self.redactor.scrub({"args": list(args), "kwargs": kwargs})
-        entry = Entry(
-            seq=len(self.cassette),
-            tool=name,
-            args_hash=key,
-            args=stored_args,
-            ok=ok,
-            result=self.redactor.scrub(result) if ok else None,
-            error=error,
-            duration_ms=round((time.perf_counter() - started) * 1000, 3),
-        )
+        stored_error = self.redactor.scrub(error) if error is not None else None
         with self._lock:
+            entry = Entry(
+                seq=len(self.cassette),
+                tool=name,
+                args_hash=key,
+                args=stored_args,
+                ok=ok,
+                result=self.redactor.scrub(result) if ok else None,
+                error=stored_error,
+                duration_ms=round((time.perf_counter() - started) * 1000, 3),
+            )
             recorded = self.cassette.append(entry)
             if self.mode == "auto":
                 # calls this run recorded are consumed, so the next call either
@@ -233,7 +313,7 @@ class Recorder:
     def _answer(self, entry: Entry) -> Any:
         if not entry.ok:
             raise RecordedError(entry.tool, entry.error or {})
-        return entry.result
+        return copy.deepcopy(entry.result)
 
     # -- introspection -----------------------------------------------------
     @property
@@ -243,16 +323,20 @@ class Recorder:
     def summary(self) -> dict[str, Any]:
         tools: dict[str, int] = {}
         failed = 0
+        total_duration_ms = 0.0
         for entry in self.cassette:
             tools[entry.tool] = tools.get(entry.tool, 0) + 1
             failed += 0 if entry.ok else 1
+            total_duration_ms += entry.duration_ms
         return {
             "path": str(self.path) if self.path else None,
             "mode": self.mode,
             "calls": len(self.cassette),
             "failed": failed,
             "tools": tools,
+            "total_duration_ms": round(total_duration_ms, 3),
             "tail_hash": self.cassette.tail_hash,
+            "verified": self.cassette.verify().ok,
         }
 
 
@@ -272,12 +356,12 @@ def session_from_env(env: Mapping[str, str] | None = None) -> Recorder:
     ``UNDERSTUDY_OVERWRITE``  "1" to replace an existing cassette in record mode
     """
     environ = os.environ if env is None else env
-    path = environ.get("UNDERSTUDY_CASSETTE")
-    mode = (environ.get("UNDERSTUDY_MODE") or "auto").lower()
+    path = (environ.get("UNDERSTUDY_CASSETTE") or "").strip()
+    mode = (environ.get("UNDERSTUDY_MODE") or "auto").strip().lower()
     if not path:
         return PassthroughRecorder()
     extra_keys = tuple(
         k.strip() for k in (environ.get("UNDERSTUDY_REDACT") or "").split(",") if k.strip()
     )
-    overwrite = environ.get("UNDERSTUDY_OVERWRITE") == "1"
+    overwrite = (environ.get("UNDERSTUDY_OVERWRITE") or "").strip() == "1"
     return Recorder(path, mode=mode, redactor=Redactor(extra_keys=extra_keys), overwrite=overwrite)

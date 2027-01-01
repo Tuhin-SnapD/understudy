@@ -14,6 +14,7 @@ get_weather("Pune")   # answered from the cassette, no network
 
 from .cassette import (
     GENESIS,
+    REDACTED,
     SCHEMA,
     Cassette,
     CassetteFormatError,
@@ -26,6 +27,7 @@ from .cassette import (
 from .diff import Change, DiffReport, compare
 from .recorder import (
     CassetteExhausted,
+    CassetteIntegrityError,
     CassetteMismatch,
     PassthroughRecorder,
     RecordedError,
@@ -38,10 +40,12 @@ __version__ = "1.0.0"
 
 __all__ = [
     "GENESIS",
+    "REDACTED",
     "SCHEMA",
     "Cassette",
     "CassetteExhausted",
     "CassetteFormatError",
+    "CassetteIntegrityError",
     "CassetteMismatch",
     "Change",
     "DiffReport",

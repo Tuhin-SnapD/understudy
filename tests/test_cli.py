@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -19,7 +20,13 @@ if counter:
 
 
 def run(*args, cwd, env_extra=None):
-    env = {"PATH": "/usr/bin:/bin:/usr/local/bin", "PYTHONPATH": str(Path(cwd) / "src")}
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin:/usr/local/bin"),
+        "PYTHONPATH": str(Path(cwd) / "src"),
+    }
+    for key in ("SYSTEMROOT", "TEMP", "TMP"):
+        if key in os.environ:
+            env[key] = os.environ[key]
     if env_extra:
         env.update(env_extra)
     return subprocess.run(
@@ -28,16 +35,17 @@ def run(*args, cwd, env_extra=None):
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
 
 
 def setup_project(tmp_path):
     project = tmp_path / "project"
-    (project / "src").mkdir(parents=True)
+    pkg = project / "src" / "understudy"
+    pkg.mkdir(parents=True)
     for item in Path("src/understudy").glob("*.py"):
-        (project / "src" / "understudy").mkdir(exist_ok=True)
-        (project / "src" / "understudy" / item.name).write_text(item.read_text())
-    (project / "agent.py").write_text(SCRIPT)
+        (pkg / item.name).write_text(item.read_text(encoding="utf-8"), encoding="utf-8")
+    (project / "agent.py").write_text(SCRIPT, encoding="utf-8")
     return project
 
 

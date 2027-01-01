@@ -49,14 +49,16 @@ def _compare_entries(index: int, left: Entry, right: Entry, report: DiffReport) 
         report.changes.append(Change(index, "tool", right.tool, f"{left.tool} -> {right.tool}"))
         return
     if left.args_hash != right.args_hash:
-        report.changes.append(
-            Change(
-                index,
-                "args",
-                right.tool,
-                f"expected {canonical(left.args)}, got {canonical(right.args)}",
+        left_args = canonical(left.args)
+        right_args = canonical(right.args)
+        if left_args == right_args:
+            detail = (
+                f"redacted argument changed "
+                f"(args_hash {left.args_hash[:12]} -> {right.args_hash[:12]})"
             )
-        )
+        else:
+            detail = f"expected {left_args}, got {right_args}"
+        report.changes.append(Change(index, "args", right.tool, detail))
         return
     if left.ok != right.ok:
         report.changes.append(Change(index, "status", right.tool, f"ok {left.ok} -> {right.ok}"))
