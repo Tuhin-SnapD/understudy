@@ -2,6 +2,8 @@
 
 # understudy
 
+[![ci](https://github.com/Tuhin-SnapD/understudy/actions/workflows/ci.yml/badge.svg)](https://github.com/Tuhin-SnapD/understudy/actions/workflows/ci.yml) · [![issues](https://img.shields.io/github/issues/Tuhin-SnapD/understudy)](https://github.com/Tuhin-SnapD/understudy/issues) · [![license](https://img.shields.io/github/license/Tuhin-SnapD/understudy)](https://github.com/Tuhin-SnapD/understudy/blob/main/LICENSE)
+
 **Record a real run once, replay it deterministically forever.**
 
 Tamper-evident hash-chained cassettes, automatic secret redaction, drift diffs, and a zero-dependency local workbench for testing code that calls the outside world.
@@ -362,6 +364,10 @@ CI runs `ruff check .` and `pytest` across Python 3.10 through 3.13.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines. Changes to the cassette format require a version bump in `SCHEMA`.
+
+## Where to start
+
+New here? The [good first issues](https://github.com/Tuhin-SnapD/understudy/labels/good%20first%20issue) are each scoped to one file, and [CONTRIBUTING.md](CONTRIBUTING.md) has the two commands CI runs. Anything that looks wrong is worth an issue; the format in the existing ones (what happens, how to reproduce it, what you expected) makes it easy to act on.
 
 ## License
 
