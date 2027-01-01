@@ -6,39 +6,20 @@
 
 Tamper-evident hash-chained cassettes, automatic secret redaction, drift diffs, and a zero-dependency local workbench for testing code that calls the outside world.
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](pyproject.toml)
-[![Runtime Dependencies: 0](https://img.shields.io/badge/runtime%20deps-0-10b981.svg)](pyproject.toml)
-[![Schema v1](https://img.shields.io/badge/schema-understudy%2Fcassette%2Fv1-3b82f6.svg)](src/understudy/cassette.py)
-[![License: MIT](https://img.shields.io/badge/license-MIT-64748b.svg)](LICENSE)
+[![ci](https://github.com/Tuhin-SnapD/understudy/actions/workflows/ci.yml/badge.svg)](https://github.com/Tuhin-SnapD/understudy/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://github.com/Tuhin-SnapD/understudy/blob/main/pyproject.toml)
+[![Runtime Dependencies: 0](https://img.shields.io/badge/runtime%20deps-0-10b981.svg)](https://github.com/Tuhin-SnapD/understudy/blob/main/pyproject.toml)
+[![Schema v1](https://img.shields.io/badge/schema-understudy%2Fcassette%2Fv1-3b82f6.svg)](https://github.com/Tuhin-SnapD/understudy/blob/main/src/understudy/cassette.py)
+[![License: MIT](https://img.shields.io/badge/license-MIT-64748b.svg)](https://github.com/Tuhin-SnapD/understudy/blob/main/LICENSE)
 
 <br>
 
-![record, replay, verify, tamper: a real understudy session](replay-demo.gif)
+![record, replay, verify, tamper: a real understudy session](https://raw.githubusercontent.com/Tuhin-SnapD/understudy/main/replay-demo.gif)
 
 <sub>Five real GitHub API calls, recorded once. Then the same five replayed with no token and no
 network, and one edited value the replay refuses to load.</sub>
 
 </div>
-
----
-
-## The short version
-
-**Problem.** Code that calls an API, a database or an LLM cannot be tested deterministically. The live call is slow, rate limited and flaky, and a hand-written mock keeps answering after the thing underneath it has changed.
-
-**Number.** On the 50-call suite in `benchmarks/bench.py`: live 1,005 ms, replay **1.8 ms (549x)**, hand-written mock 0.4 ms. With 1% of live calls failing, **40 of 100 runs failed**; on replay, **0 of 100**. Six tampering mutations: the cassette caught **6 of 6**, a plain JSON fixture caught **0 of 6**. Reproduce with `python benchmarks/bench.py`.
-
-**For.** Anyone writing tests for an agent loop, a tool-calling pipeline, an LLM SDK wrapper or a service client that talks to something you do not control.
-
-**Demo.** [`replay-demo.gif`](replay-demo.gif) is one real session: record, replay, tamper, verify, diff.
-
-### Instead of
-
-| Instead of | Use it when | This is for |
-|---|---|---|
-| `vcr.py` / `pytest-recording` | You only need HTTP, and you trust the cassette file | Recording anything callable from Python, and refusing to replay a cassette that was edited: on the same five calls `vcr.py` served an edited body without complaint |
-| `responses` / `requests-mock` | The response is short and fixed | Behaviour you did not hand-write, so a change in the call (`per_page` 5 to 100) is caught instead of silently answered |
-| Hand-written mocks | You need the fastest possible unit test (0.4 ms per call above) | The rows mocks cannot cover: drift, tampering, and the 40 of 100 flaky runs |
 
 ---
 
@@ -323,9 +304,9 @@ call 0 result lookup_order: expected {"eta_days":4,...}, got {"eta_days":9,...}
 understudy ui --dir . --port 8765
 ```
 
-![understudy Cassette Explorer](docs/images/cassette-explorer.png)
+![understudy Cassette Explorer](https://raw.githubusercontent.com/Tuhin-SnapD/understudy/main/docs/images/cassette-explorer.png)
 
-![understudy Replay Simulator](docs/images/replay-simulator.png)
+![understudy Replay Simulator](https://raw.githubusercontent.com/Tuhin-SnapD/understudy/main/docs/images/replay-simulator.png)
 
 ### Included tabs
 
@@ -462,4 +443,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines. Changes to the cassette f
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/Tuhin-SnapD/understudy/blob/main/LICENSE).
