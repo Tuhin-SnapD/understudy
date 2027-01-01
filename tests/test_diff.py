@@ -99,3 +99,21 @@ def test_added_and_removed_fields_are_marked():
     )
     detail = report.changes[0].detail
     assert "- gone" in detail and "+ new" in detail
+
+
+def test_full_diff_shows_every_changed_path():
+    left = build([("fetch", "x", {f"field{i}": 0 for i in range(8)})])
+    right = build([("fetch", "x", {f"field{i}": 1 for i in range(8)})])
+    summary = compare(left, right).changes[0].detail
+    assert summary.endswith("and 3+ more")
+    assert "field4" in summary and "field5" not in summary
+    detail = compare(left, right, full=True).changes[0].detail
+    assert detail == "; ".join(f"field{i}: 0 -> 1" for i in range(8))
+
+
+def test_full_diff_includes_nested_argument_changes():
+    left = build([("lookup", {"ids": list(range(7))}, None)])
+    right = build([("lookup", {"ids": []}, None)])
+    detail = compare(left, right, full=True).changes[0].detail
+    assert "- ids[6] = 6" in detail
+    assert "more" not in detail

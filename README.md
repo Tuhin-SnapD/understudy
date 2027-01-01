@@ -262,9 +262,12 @@ understudy run     --mode record --cassette c.json -- python agent.py
 understudy run     --mode replay --cassette c.json -- python agent.py
 understudy verify  c.json [--json]
 understudy show    c.json [--json]
-understudy diff    old.json new.json [--json] [--allow-drift]
+understudy diff    old.json new.json [--json] [--full] [--allow-drift]
 understudy ui      [--host 127.0.0.1] [--port 8765] [--dir .] [--no-open]
 ```
+
+By default, `diff` shows up to five changed paths per call. Use `--full` to see every
+changed path in text or JSON output. Long values are still shortened.
 
 ### Example output
 

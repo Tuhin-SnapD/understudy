@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -54,66 +55,53 @@ def _short(value: Any) -> str:
     return text if len(text) <= _MAX_VALUE else text[: _MAX_VALUE - 1] + "…"
 
 
-def _paths(left: Any, right: Any, path: str = "", out: list[tuple[str, Any, Any]] | None = None,
-           limit: int = _MAX_PATHS) -> list[tuple[str, Any, Any]]:
-    """Field-level differences between two values, as (path, left, right) triples."""
-    if out is None:
-        out = []
-    if len(out) >= limit:
-        return out
+def _paths(left: Any, right: Any, path: str = "") -> Iterator[tuple[str, Any, Any]]:
+    """Yield field-level differences as (path, left, right) triples."""
     if isinstance(left, dict) and isinstance(right, dict):
         for key in left:
-            if len(out) >= limit:
-                return out
             child = f"{path}.{key}" if path else str(key)
             if key in right:
-                _paths(left[key], right[key], child, out, limit)
+                yield from _paths(left[key], right[key], child)
             else:
-                out.append((child, left[key], _MISSING))
+                yield child, left[key], _MISSING
         for key in right:
-            if len(out) >= limit:
-                return out
             if key not in left:
-                out.append((f"{path}.{key}" if path else str(key), _MISSING, right[key]))
-        return out
-    if isinstance(left, list) and isinstance(right, list):
+                yield f"{path}.{key}" if path else str(key), _MISSING, right[key]
+    elif isinstance(left, list) and isinstance(right, list):
         for index in range(min(len(left), len(right))):
-            if len(out) >= limit:
-                return out
-            _paths(left[index], right[index], f"{path}[{index}]", out, limit)
+            yield from _paths(left[index], right[index], f"{path}[{index}]")
         for index in range(len(left), len(right)):
-            if len(out) >= limit:
-                return out
-            out.append((f"{path}[{index}]", _MISSING, right[index]))
+            yield f"{path}[{index}]", _MISSING, right[index]
         for index in range(len(right), len(left)):
-            if len(out) >= limit:
-                return out
-            out.append((f"{path}[{index}]", left[index], _MISSING))
-        return out
-    if canonical(left) != canonical(right):
-        out.append((path or "value", left, right))
-    return out
+            yield f"{path}[{index}]", left[index], _MISSING
+    elif canonical(left) != canonical(right):
+        yield path or "value", left, right
 
 
-def _delta_detail(left: Any, right: Any) -> str:
-    """Say which fields moved, instead of printing two whole payloads."""
-    found = _paths(left, right, limit=_MAX_PATHS + 1)
-    if not found:
-        return f"expected {_short(left)}, got {_short(right)}"
+def _delta_detail(left: Any, right: Any, *, full: bool) -> str:
+    """Count every changed path, formatting only those shown."""
     parts: list[str] = []
-    for path, before, after in found[:_MAX_PATHS]:
+    omitted = 0
+    for path, before, after in _paths(left, right):
+        if not full and len(parts) >= _MAX_PATHS:
+            omitted += 1
+            continue
         if before is _MISSING:
             parts.append(f"+ {path} = {_short(after)}")
         elif after is _MISSING:
             parts.append(f"- {path} = {_short(before)}")
         else:
             parts.append(f"{path}: {_short(before)} -> {_short(after)}")
-    if len(found) > _MAX_PATHS:
-        parts.append(f"and {len(found) - _MAX_PATHS}+ more")
+    if not parts:
+        return f"expected {_short(left)}, got {_short(right)}"
+    if omitted:
+        parts.append(f"and {omitted}+ more")
     return "; ".join(parts)
 
 
-def _compare_entries(index: int, left: Entry, right: Entry, report: DiffReport) -> None:
+def _compare_entries(
+    index: int, left: Entry, right: Entry, report: DiffReport, *, full: bool
+) -> None:
     if left.tool != right.tool:
         report.changes.append(Change(index, "tool", right.tool, f"{left.tool} -> {right.tool}"))
         return
@@ -126,7 +114,7 @@ def _compare_entries(index: int, left: Entry, right: Entry, report: DiffReport) 
                 f"(args_hash {left.args_hash[:12]} -> {right.args_hash[:12]})"
             )
         else:
-            detail = _delta_detail(left.args, right.args)
+            detail = _delta_detail(left.args, right.args, full=full)
         report.changes.append(Change(index, "args", right.tool, detail))
         return
     if left.ok != right.ok:
@@ -138,7 +126,7 @@ def _compare_entries(index: int, left: Entry, right: Entry, report: DiffReport) 
                 index,
                 "result",
                 right.tool,
-                _delta_detail(left.result, right.result),
+                _delta_detail(left.result, right.result, full=full),
             )
         )
         return
@@ -148,19 +136,21 @@ def _compare_entries(index: int, left: Entry, right: Entry, report: DiffReport) 
                 index,
                 "error",
                 right.tool,
-                _delta_detail(left.error, right.error),
+                _delta_detail(left.error, right.error, full=full),
             )
         )
         return
     report.identical_calls += 1
 
 
-def compare(baseline: Cassette, candidate: Cassette) -> DiffReport:
-    """Diff two cassettes call by call, in order."""
+def compare(baseline: Cassette, candidate: Cassette, *, full: bool = False) -> DiffReport:
+    """Diff two cassettes in order. Set full=True to show all changed paths per call."""
     report = DiffReport()
     shared = min(len(baseline), len(candidate))
     for index in range(shared):
-        _compare_entries(index, baseline.entries[index], candidate.entries[index], report)
+        _compare_entries(
+            index, baseline.entries[index], candidate.entries[index], report, full=full
+        )
     for entry in candidate.entries[shared:]:
         report.added.append(f"{entry.seq}:{entry.tool}")
     for entry in baseline.entries[shared:]:
