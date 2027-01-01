@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from understudy import Cassette, Entry
+
 SCRIPT = """
 import os
 from understudy import session_from_env
@@ -174,3 +176,18 @@ def test_diff_reports_drift_between_two_runs(tmp_path):
     drifted = run("diff", str(first), str(second), "--json", cwd=project)
     assert drifted.returncode == 1
     assert json.loads(drifted.stdout)["changes"][0]["kind"] == "result"
+
+
+def test_diff_full_shows_all_paths_in_text_and_json(tmp_path):
+    project = setup_project(tmp_path)
+    for name, ids in [("a.json", list(range(8))), ("b.json", [])]:
+        cassette = Cassette()
+        cassette.append(Entry(seq=0, tool="fetch", args_hash="a" * 64, args={}, result=ids))
+        cassette.save(project / name)
+
+    text = run("diff", "a.json", "b.json", "--full", "--allow-drift", cwd=project)
+    assert text.returncode == 0
+    assert "- [7] = 7" in text.stdout
+    expanded = run("diff", "a.json", "b.json", "--full", "--json", cwd=project)
+    assert expanded.returncode == 1
+    assert "- [7] = 7" in json.loads(expanded.stdout)["changes"][0]["detail"]

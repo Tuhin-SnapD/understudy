@@ -78,7 +78,7 @@ def _cmd_show(args: argparse.Namespace) -> int:
 
 
 def _cmd_diff(args: argparse.Namespace) -> int:
-    report = compare(_load(args.baseline), _load(args.candidate))
+    report = compare(_load(args.baseline), _load(args.candidate), full=args.full)
     if args.json:
         print(json.dumps(report.to_dict(), indent=2))
     else:
@@ -160,6 +160,7 @@ def build_parser() -> argparse.ArgumentParser:
     diff.add_argument("baseline")
     diff.add_argument("candidate")
     diff.add_argument("--json", action="store_true")
+    diff.add_argument("--full", action="store_true", help="show every changed path per call")
     diff.add_argument("--allow-drift", action="store_true", help="exit 0 even when the runs differ")
     diff.set_defaults(func=_cmd_diff)
 
