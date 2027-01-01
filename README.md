@@ -2,8 +2,6 @@
 
 # understudy
 
-[![ci](https://github.com/Tuhin-SnapD/understudy/actions/workflows/ci.yml/badge.svg)](https://github.com/Tuhin-SnapD/understudy/actions/workflows/ci.yml) · [![issues](https://img.shields.io/github/issues/Tuhin-SnapD/understudy)](https://github.com/Tuhin-SnapD/understudy/issues) · [![license](https://img.shields.io/github/license/Tuhin-SnapD/understudy)](https://github.com/Tuhin-SnapD/understudy/blob/main/LICENSE)
-
 **Record a real run once, replay it deterministically forever.**
 
 Tamper-evident hash-chained cassettes, automatic secret redaction, drift diffs, and a zero-dependency local workbench for testing code that calls the outside world.
@@ -67,6 +65,36 @@ Anything that talks to an LLM, database, or third-party HTTP API is hard to test
 - **Zero runtime dependencies** — Pure Python 3.10+ standard library, including the built-in interactive web UI.
 
 ---
+
+## A run it actually did
+
+The first real cassette came from `codemind`'s GitHub REST client, the one place that talks to
+api.github.com. Its tests mocked the transport, so nothing checked the shape of the payloads the
+client parses, and a test that wanted real data needed a token and a rate-limit budget.
+
+Five calls were recorded against the live API — repository, branches, commits, issues, pull
+requests — into a 156 KB cassette, in 1.99 seconds. The same five calls replay in **6 ms** with no
+token and no network, and they now run as a test in that repo:
+
+```python
+with understudy.Recorder("tests/cassettes/github_public_repo.json", mode="replay") as rec:
+    client = GitHubClient(token=None)
+    client._request = rec.tool(client._request, name="github.request")
+    repository = client.get_repository("Tuhin-SnapD/codemind")
+```
+
+What that bought, in the repo's own terms:
+
+- the client's request building is exercised for real, not against a hand-written stub;
+- the payload fields it reads (`full_name`, `stargazers_count`, `sha`, `number`) are asserted against
+  what GitHub actually returned;
+- a second test asks for a different repository and expects `CassetteMismatch`, so a call that
+  changes shape fails loudly instead of quietly matching something else;
+- the cassette is 156 KB of JSON in the repo, and `understudy verify` proves it has not been edited.
+
+What it does not prove: that GitHub's API is unchanged today. A cassette is a recording of one
+afternoon; re-record it (`--mode record`) when an endpoint changes, and let the diff show you what
+moved.
 
 ## Installation
 
@@ -364,10 +392,6 @@ CI runs `ruff check .` and `pytest` across Python 3.10 through 3.13.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines. Changes to the cassette format require a version bump in `SCHEMA`.
-
-## Where to start
-
-New here? The [good first issues](https://github.com/Tuhin-SnapD/understudy/labels/good%20first%20issue) are each scoped to one file, and [CONTRIBUTING.md](CONTRIBUTING.md) has the two commands CI runs. Anything that looks wrong is worth an issue; the format in the existing ones (what happens, how to reproduce it, what you expected) makes it easy to act on.
 
 ## License
 
