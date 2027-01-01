@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "understudy"
+name = "understudy-cli"
 version = "1.0.0"
 description = "Record tool calls once, replay them deterministically: hash-chained cassettes, secret redaction and drift diffs for agent tests."
 readme = "README.md"

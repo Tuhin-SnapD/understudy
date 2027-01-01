@@ -13,7 +13,10 @@ Tamper-evident hash-chained cassettes, automatic secret redaction, drift diffs, 
 
 <br>
 
-![understudy Replay Simulator](docs/images/replay-simulator.png)
+![record, replay, verify, tamper: a real understudy session](replay-demo.gif)
+
+<sub>Five real GitHub API calls, recorded once. Then the same five replayed with no token and no
+network, and one edited value the replay refuses to load.</sub>
 
 </div>
 
@@ -22,6 +25,7 @@ Tamper-evident hash-chained cassettes, automatic secret redaction, drift diffs, 
 ## Contents
 
 - [Why `understudy`?](#why-understudy)
+- [Benchmarks](#benchmarks)
 - [Features](#features)
 - [Installation](#installation)
 - [Quick Start](#quick-start)
@@ -96,7 +100,48 @@ What it does not prove: that GitHub's API is unchanged today. A cassette is a re
 afternoon; re-record it (`--mode record`) when an endpoint changes, and let the diff show you what
 moved.
 
+## Benchmarks
+
+`benchmarks/bench.py` measures the same work three ways: against a live service, from a cassette, and
+through hand-written mocks. Reproduce it with `python benchmarks/bench.py`; add `--live` to include
+real `api.github.com` calls.
+
+| What | Live | `understudy` replay | Hand-written mock |
+| --- | ---: | ---: | ---: |
+| 50-call agent suite, 20 ms per call | 1,003 ms | **1.8 ms** | 0.42 ms |
+| 100 runs, with 1% of live calls failing | 39 failed | **0 failed** | 0 failed |
+| the code changes the question (`per_page` 5 → 100) | — | **`CassetteMismatch`** | passes silently |
+| one value edited in the stored data | — | **`CassetteIntegrityError`** | nothing to detect |
+
+A replayed call costs 8.0 µs on Python 3.10, measured over 20,000 calls with the deep-copied results
+included. The mock column is faster, and it should be: a mock is a dictionary lookup. The two rows
+under it are what a mock cannot do.
+
+Against the real GitHub API, five calls (repository, branches, commits, issues, pull requests)
+record in 0.3 to 2 s into a 304 KB cassette and replay in 6 ms with no token, no rate-limit budget and no
+sockets. On the same five calls vcr.py replays in 10.4 ms, and it serves an edited response body
+without complaint; `understudy` verifies the chain on load and refuses. vcr.py covers HTTP, which is
+the right scope for a record/replay HTTP library and the wrong one when the thing you need to record
+is an LLM SDK function, a database client or a tool of your own.
+
+---
+
 ## Installation
+
+```console
+pip install understudy-cli
+```
+
+The distribution is `understudy-cli`. The repository and the package you import are both
+`understudy`. There is an unrelated PyPI package called `understudy`, and it is not this one.
+
+Until the first release is on PyPI, install from the repository:
+
+```console
+pip install "understudy-cli @ git+https://github.com/Tuhin-SnapD/understudy"
+```
+
+For development:
 
 ```console
 pip install -e ".[dev]"
@@ -259,6 +304,8 @@ understudy ui --dir . --port 8765
 ```
 
 ![understudy Cassette Explorer](docs/images/cassette-explorer.png)
+
+![understudy Replay Simulator](docs/images/replay-simulator.png)
 
 ### Included tabs
 
