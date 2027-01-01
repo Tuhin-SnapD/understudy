@@ -136,3 +136,26 @@ def test_api_simulate_record_then_replay_and_mismatch(live_server):
     assert status == 200
     assert mismatch_res["ok"] is False
     assert mismatch_res["events"][0]["action"] == "mismatch"
+
+
+def _head(url):
+    req = Request(url, method="HEAD")
+    with urlopen(req, timeout=5) as resp:
+        return resp.status, resp.headers, resp.read()
+
+
+def test_head_requests_match_get_headers_with_empty_body(live_server):
+    base, _, _ = live_server
+    for path in ("/", "/styles.css", "/app.js", "/api/info"):
+        get_status, get_headers, get_body = _get(f"{base}{path}")
+        head_status, head_headers, head_body = _head(f"{base}{path}")
+        assert head_status == get_status == 200
+        assert head_body == b""
+        assert head_headers["Content-Type"] == get_headers["Content-Type"]
+        assert head_headers["Content-Length"] == get_headers["Content-Length"]
+        assert head_headers["X-Content-Type-Options"] == "nosniff"
+        assert head_headers["X-Frame-Options"] == "DENY"
+
+    with pytest.raises(HTTPError) as caught:
+        _head(f"{base}/does-not-exist")
+    assert caught.value.code == 404
