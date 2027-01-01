@@ -36,7 +36,12 @@ from .recorder import (
     session_from_env,
 )
 
-__version__ = "1.0.0"
+try:  # the installed distribution is the single source of truth
+    from importlib.metadata import version as _distribution_version
+
+    __version__ = _distribution_version("understudy-cli")
+except Exception:  # running from a source tree that was never installed
+    __version__ = "1.0.2"
 
 __all__ = [
     "GENESIS",
