@@ -1,0 +1,37 @@
+name: Bug report
+description: Something records, replays or verifies incorrectly
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. The fastest path to a fix is a cassette and a snippet that reproduce it.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Smallest reproduction
+      description: The code, the command, and the cassette if you can share it. Replace real secrets with fake ones first.
+      render: python
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: understudy version
+      description: Output of `understudy --version`.
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version and OS
+      description: For example 3.11.4 on Ubuntu 24.04.
+    validations:
+      required: true
