@@ -62,7 +62,7 @@ def _cmd_show(args: argparse.Namespace) -> int:
     }
     if args.json:
         print(json.dumps(summary, indent=2))
-        return EXIT_OK
+        return EXIT_OK if verification.ok else EXIT_BROKEN
     print(f"{summary['path']}")
     print(f"  created  {summary['created_at']}")
     print(f"  calls    {summary['calls']} ({summary['failed']} recorded failures)")
@@ -74,7 +74,7 @@ def _cmd_show(args: argparse.Namespace) -> int:
     else:
         status = f"no (call {verification.broken_at}: {verification.message})"
     print(f"  verified {status}")
-    return EXIT_OK
+    return EXIT_OK if verification.ok else EXIT_BROKEN
 
 
 def _cmd_diff(args: argparse.Namespace) -> int:
@@ -129,7 +129,12 @@ def _cmd_ui(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="understudy", description="Record tool calls once, replay them deterministically."
+        prog="understudy",
+        description="Record tool calls once, replay them deterministically.",
+        epilog=(
+            "Exit codes: 0 intact/success, 1 verification or drift failure, "
+            "2 usage or load error."
+        ),
     )
     parser.add_argument("--version", action="version", version=f"understudy {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -139,7 +144,14 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("--json", action="store_true")
     verify.set_defaults(func=_cmd_verify)
 
-    show = sub.add_parser("show", help="summarise a cassette")
+    show = sub.add_parser(
+        "show",
+        help="summarise a cassette (exit 1 when verification fails)",
+        description=(
+            "Summarise a cassette. Exits 1 when its integrity chain fails verification, "
+            "matching verify; 2 on usage or load errors."
+        ),
+    )
     show.add_argument("cassette")
     show.add_argument("--json", action="store_true")
     show.set_defaults(func=_cmd_show)
