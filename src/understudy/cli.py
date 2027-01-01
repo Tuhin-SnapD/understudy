@@ -60,9 +60,10 @@ def _cmd_show(args: argparse.Namespace) -> int:
         "verified": verification.ok,
         "verification": verification.to_dict(),
     }
+    exit_code = EXIT_OK if verification.ok else EXIT_BROKEN
     if args.json:
         print(json.dumps(summary, indent=2))
-        return EXIT_OK
+        return exit_code
     print(f"{summary['path']}")
     print(f"  created  {summary['created_at']}")
     print(f"  calls    {summary['calls']} ({summary['failed']} recorded failures)")
@@ -74,7 +75,7 @@ def _cmd_show(args: argparse.Namespace) -> int:
     else:
         status = f"no (call {verification.broken_at}: {verification.message})"
     print(f"  verified {status}")
-    return EXIT_OK
+    return exit_code
 
 
 def _cmd_diff(args: argparse.Namespace) -> int:
@@ -139,7 +140,11 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("--json", action="store_true")
     verify.set_defaults(func=_cmd_verify)
 
-    show = sub.add_parser("show", help="summarise a cassette")
+    show = sub.add_parser(
+        "show",
+        help="summarise a cassette",
+        epilog="Exit codes: 0 if verified, 1 if verification fails, 2 for usage or load errors.",
+    )
     show.add_argument("cassette")
     show.add_argument("--json", action="store_true")
     show.set_defaults(func=_cmd_show)

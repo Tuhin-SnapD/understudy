@@ -91,10 +91,11 @@ def test_record_then_replay_end_to_end(tmp_path):
     assert "chain intact" in verified.stdout
 
     shown = run("show", str(cassette), "--json", cwd=project)
+    assert shown.returncode == 0
     assert json.loads(shown.stdout)["calls"] == 2
 
 
-def test_verify_fails_on_a_tampered_cassette(tmp_path):
+def test_verify_and_show_fail_on_a_tampered_cassette(tmp_path):
     project = setup_project(tmp_path)
     cassette = tmp_path / "cassette.json"
     run(
@@ -115,6 +116,19 @@ def test_verify_fails_on_a_tampered_cassette(tmp_path):
     verified = run("verify", str(cassette), cwd=project)
     assert verified.returncode == 1
     assert "BROKEN" in verified.stderr
+
+    shown = run("show", str(cassette), cwd=project)
+    assert "verified no" in shown.stdout
+    assert shown.returncode == 1
+
+    report = run("show", str(cassette), "--json", cwd=project)
+    assert json.loads(report.stdout)["verified"] is False
+    assert report.returncode == 1
+
+
+def test_show_distinguishes_load_errors_from_verification_failures(tmp_path):
+    project = setup_project(tmp_path)
+    assert run("show", "missing.json", cwd=project).returncode == 2
 
 
 def test_diff_reports_drift_between_two_runs(tmp_path):
