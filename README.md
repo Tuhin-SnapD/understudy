@@ -2,9 +2,9 @@
 
 # understudy
 
-**Record a real run once, replay it deterministically forever.**
+**Your agent's tests either hit the network or test a mock. This replaces both.**
 
-Tamper-evident hash-chained cassettes, automatic secret redaction, drift diffs, and a zero-dependency local workbench for testing code that calls the outside world.
+Fifty tool calls that take a second against a live service take 1.8 ms replayed from a cassette: no token, no rate limit, no sockets. The cassette is hash-chained, so an edited byte fails to load instead of quietly passing.
 
 [![ci](https://github.com/Tuhin-SnapD/understudy/actions/workflows/ci.yml/badge.svg)](https://github.com/Tuhin-SnapD/understudy/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://github.com/Tuhin-SnapD/understudy/blob/main/pyproject.toml)
