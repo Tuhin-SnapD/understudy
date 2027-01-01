@@ -1,0 +1,52 @@
+{
+  "schema": "understudy/cassette/v1",
+  "created_at": "2027-01-01T12:54:41.717+00:00",
+  "meta": {},
+  "tail_hash": "eeb9398689e7b7d2158cf49b13623eb5e3a71a60e84132fa51b6ad7b748d312c",
+  "entries": [
+    {
+      "seq": 0,
+      "tool": "lookup_order",
+      "args_hash": "a90e11c6e24886b1769312ab23d1b7f838220eccf4a2b14aaa7b47f6faa39755",
+      "args": {
+        "args": [
+          "ORD-1042"
+        ],
+        "kwargs": {}
+      },
+      "ok": true,
+      "result": {
+        "id": "ORD-1042",
+        "status": "shipped",
+        "eta_days": 4
+      },
+      "error": null,
+      "duration_ms": 0.035,
+      "at": "2027-01-01T12:54:41.717+00:00",
+      "prev": "0000000000000000000000000000000000000000000000000000000000000000",
+      "hash": "e0b10bf1c71999380eef5a998d04136140bf6e89259f6f3258c7e2cc2fe1a908"
+    },
+    {
+      "seq": 1,
+      "tool": "refund_policy",
+      "args_hash": "ef22f7150712e0cd759d507f1feae9a8dedef5d5077e31104806d92a19caae8a",
+      "args": {
+        "args": [
+          "returns"
+        ],
+        "kwargs": {}
+      },
+      "ok": true,
+      "result": {
+        "topic": "returns",
+        "window_days": 30,
+        "restocking_fee": false
+      },
+      "error": null,
+      "duration_ms": 0.009,
+      "at": "2027-01-01T12:54:41.717+00:00",
+      "prev": "e0b10bf1c71999380eef5a998d04136140bf6e89259f6f3258c7e2cc2fe1a908",
+      "hash": "eeb9398689e7b7d2158cf49b13623eb5e3a71a60e84132fa51b6ad7b748d312c"
+    }
+  ]
+}
