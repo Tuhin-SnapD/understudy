@@ -44,6 +44,75 @@ class DiffReport:
         }
 
 
+_MISSING = object()
+_MAX_PATHS = 5
+_MAX_VALUE = 60
+
+
+def _short(value: Any) -> str:
+    text = canonical(value)
+    return text if len(text) <= _MAX_VALUE else text[: _MAX_VALUE - 1] + "…"
+
+
+def _paths(left: Any, right: Any, path: str = "", out: list[tuple[str, Any, Any]] | None = None,
+           limit: int = _MAX_PATHS) -> list[tuple[str, Any, Any]]:
+    """Field-level differences between two values, as (path, left, right) triples."""
+    if out is None:
+        out = []
+    if len(out) >= limit:
+        return out
+    if isinstance(left, dict) and isinstance(right, dict):
+        for key in left:
+            if len(out) >= limit:
+                return out
+            child = f"{path}.{key}" if path else str(key)
+            if key in right:
+                _paths(left[key], right[key], child, out, limit)
+            else:
+                out.append((child, left[key], _MISSING))
+        for key in right:
+            if len(out) >= limit:
+                return out
+            if key not in left:
+                out.append((f"{path}.{key}" if path else str(key), _MISSING, right[key]))
+        return out
+    if isinstance(left, list) and isinstance(right, list):
+        for index in range(min(len(left), len(right))):
+            if len(out) >= limit:
+                return out
+            _paths(left[index], right[index], f"{path}[{index}]", out, limit)
+        for index in range(len(left), len(right)):
+            if len(out) >= limit:
+                return out
+            out.append((f"{path}[{index}]", _MISSING, right[index]))
+        for index in range(len(right), len(left)):
+            if len(out) >= limit:
+                return out
+            out.append((f"{path}[{index}]", left[index], _MISSING))
+        return out
+    if canonical(left) != canonical(right):
+        out.append((path or "value", left, right))
+    return out
+
+
+def _delta_detail(left: Any, right: Any) -> str:
+    """Say which fields moved, instead of printing two whole payloads."""
+    found = _paths(left, right, limit=_MAX_PATHS + 1)
+    if not found:
+        return f"expected {_short(left)}, got {_short(right)}"
+    parts: list[str] = []
+    for path, before, after in found[:_MAX_PATHS]:
+        if before is _MISSING:
+            parts.append(f"+ {path} = {_short(after)}")
+        elif after is _MISSING:
+            parts.append(f"- {path} = {_short(before)}")
+        else:
+            parts.append(f"{path}: {_short(before)} -> {_short(after)}")
+    if len(found) > _MAX_PATHS:
+        parts.append(f"and {len(found) - _MAX_PATHS}+ more")
+    return "; ".join(parts)
+
+
 def _compare_entries(index: int, left: Entry, right: Entry, report: DiffReport) -> None:
     if left.tool != right.tool:
         report.changes.append(Change(index, "tool", right.tool, f"{left.tool} -> {right.tool}"))
@@ -57,7 +126,7 @@ def _compare_entries(index: int, left: Entry, right: Entry, report: DiffReport) 
                 f"(args_hash {left.args_hash[:12]} -> {right.args_hash[:12]})"
             )
         else:
-            detail = f"expected {left_args}, got {right_args}"
+            detail = _delta_detail(left.args, right.args)
         report.changes.append(Change(index, "args", right.tool, detail))
         return
     if left.ok != right.ok:
@@ -69,7 +138,7 @@ def _compare_entries(index: int, left: Entry, right: Entry, report: DiffReport) 
                 index,
                 "result",
                 right.tool,
-                f"expected {canonical(left.result)}, got {canonical(right.result)}",
+                _delta_detail(left.result, right.result),
             )
         )
         return
@@ -79,7 +148,7 @@ def _compare_entries(index: int, left: Entry, right: Entry, report: DiffReport) 
                 index,
                 "error",
                 right.tool,
-                f"expected {canonical(left.error)}, got {canonical(right.error)}",
+                _delta_detail(left.error, right.error),
             )
         )
         return
