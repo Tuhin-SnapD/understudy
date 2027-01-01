@@ -1,0 +1,20 @@
+name: Feature request
+description: Something understudy should do and does not
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do that is awkward or impossible today?
+    validations:
+      required: true
+  - type: textarea
+    id: shape
+    attributes:
+      label: What it could look like
+      description: An API sketch, a CLI flag, or a cassette field. Rough is fine.
+  - type: textarea
+    id: workaround
+    attributes:
+      label: What you do instead now
