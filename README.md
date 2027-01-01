@@ -22,6 +22,26 @@ network, and one edited value the replay refuses to load.</sub>
 
 ---
 
+## The short version
+
+**Problem.** Code that calls an API, a database or an LLM cannot be tested deterministically. The live call is slow, rate limited and flaky, and a hand-written mock keeps answering after the thing underneath it has changed.
+
+**Number.** On the 50-call suite in `benchmarks/bench.py`: live 1,005 ms, replay **1.8 ms (549x)**, hand-written mock 0.4 ms. With 1% of live calls failing, **40 of 100 runs failed**; on replay, **0 of 100**. Six tampering mutations: the cassette caught **6 of 6**, a plain JSON fixture caught **0 of 6**. Reproduce with `python benchmarks/bench.py`.
+
+**For.** Anyone writing tests for an agent loop, a tool-calling pipeline, an LLM SDK wrapper or a service client that talks to something you do not control.
+
+**Demo.** [`replay-demo.gif`](replay-demo.gif) is one real session: record, replay, tamper, verify, diff.
+
+### Instead of
+
+| Instead of | Use it when | This is for |
+|---|---|---|
+| `vcr.py` / `pytest-recording` | You only need HTTP, and you trust the cassette file | Recording anything callable from Python, and refusing to replay a cassette that was edited: on the same five calls `vcr.py` served an edited body without complaint |
+| `responses` / `requests-mock` | The response is short and fixed | Behaviour you did not hand-write, so a change in the call (`per_page` 5 to 100) is caught instead of silently answered |
+| Hand-written mocks | You need the fastest possible unit test (0.4 ms per call above) | The rows mocks cannot cover: drift, tampering, and the 40 of 100 flaky runs |
+
+---
+
 ## Contents
 
 - [Why `understudy`?](#why-understudy)
