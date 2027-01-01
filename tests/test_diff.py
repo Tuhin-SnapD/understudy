@@ -79,3 +79,23 @@ def test_redacted_arg_hash_drift_is_explained():
     report = compare(left, right)
     assert report.drifted
     assert "redacted argument changed" in report.changes[0].detail
+
+
+def test_changed_result_reports_the_field_that_moved():
+    report = compare(
+        build([("repo", "x", {"full_name": "a/b", "stargazers_count": 2})]),
+        build([("repo", "x", {"full_name": "a/b", "stargazers_count": 9})]),
+    )
+    detail = report.changes[0].detail
+    assert "stargazers_count" in detail
+    assert "2 -> 9" in detail
+    assert "full_name" not in detail
+
+
+def test_added_and_removed_fields_are_marked():
+    report = compare(
+        build([("repo", "x", {"a": 1, "gone": True})]),
+        build([("repo", "x", {"a": 1, "new": "yes"})]),
+    )
+    detail = report.changes[0].detail
+    assert "- gone" in detail and "+ new" in detail
