@@ -116,6 +116,26 @@ def test_verify_fails_on_a_tampered_cassette(tmp_path):
     assert verified.returncode == 1
     assert "BROKEN" in verified.stderr
 
+    shown = run("show", str(cassette), cwd=project)
+    assert shown.returncode == 1
+    assert "verified no" in shown.stdout
+    shown_json = run("show", str(cassette), "--json", cwd=project)
+    assert shown_json.returncode == 1
+    assert json.loads(shown_json.stdout)["verified"] is False
+
+    missing = run("show", str(tmp_path / "missing.json"), cwd=project)
+    assert missing.returncode == 2
+
+
+def test_help_documents_exit_codes(tmp_path):
+    project = setup_project(tmp_path)
+    top = run("--help", cwd=project)
+    assert top.returncode == 0
+    assert "Exit codes" in top.stdout and "verification" in top.stdout
+    shown = run("show", "--help", cwd=project)
+    assert shown.returncode == 0
+    assert "exits 1" in shown.stdout.lower() or "exit 1" in shown.stdout.lower()
+
 
 def test_diff_reports_drift_between_two_runs(tmp_path):
     project = setup_project(tmp_path)
