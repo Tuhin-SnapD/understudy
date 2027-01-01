@@ -439,13 +439,14 @@ def make_handler(root: Path) -> type[BaseHTTPRequestHandler]:
                 self.send_header(key, value)
             self.end_headers()
 
-        def _send_json(self, payload: Any, status: int = HTTPStatus.OK) -> None:
+        def _send_json(self, payload: Any, status: int = HTTPStatus.OK, *, send_body: bool = True) -> None:
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self._send_headers(status, "application/json; charset=utf-8", len(body))
-            self.wfile.write(body)
+            if send_body:
+                self.wfile.write(body)
 
-        def _send_error_json(self, status: int, message: str) -> None:
-            self._send_json({"error": message}, status=status)
+        def _send_error_json(self, status: int, message: str, *, send_body: bool = True) -> None:
+            self._send_json({"error": message}, status=status, send_body=send_body)
 
         def _read_json_body(self) -> dict[str, Any]:
             raw_len = self.headers.get("Content-Length")
@@ -468,7 +469,13 @@ def make_handler(root: Path) -> type[BaseHTTPRequestHandler]:
                 raise _BadRequestError("JSON body must be an object")
             return data
 
+        def do_HEAD(self) -> None:  # noqa: N802
+            self._handle_get(send_body=False)
+
         def do_GET(self) -> None:  # noqa: N802
+            self._handle_get(send_body=True)
+
+        def _handle_get(self, *, send_body: bool) -> None:
             parsed = urlparse(self.path)
             route = parsed.path
 
@@ -476,11 +483,12 @@ def make_handler(root: Path) -> type[BaseHTTPRequestHandler]:
                 filename, content_type = STATIC_ASSETS[route]
                 asset = UI_DIR / filename
                 if not asset.is_file():
-                    self._send_error_json(HTTPStatus.NOT_FOUND, "UI asset not found")
+                    self._send_error_json(HTTPStatus.NOT_FOUND, "UI asset not found", send_body=send_body)
                     return
                 body = asset.read_bytes()
                 self._send_headers(HTTPStatus.OK, content_type, len(body))
-                self.wfile.write(body)
+                if send_body:
+                    self.wfile.write(body)
                 return
 
             if route.startswith("/assets/"):
@@ -489,15 +497,16 @@ def make_handler(root: Path) -> type[BaseHTTPRequestHandler]:
                 try:
                     asset.relative_to(UI_DIR.resolve())
                 except ValueError:
-                    self._send_error_json(HTTPStatus.FORBIDDEN, "forbidden asset path")
+                    self._send_error_json(HTTPStatus.FORBIDDEN, "forbidden asset path", send_body=send_body)
                     return
                 if not asset.is_file():
-                    self._send_error_json(HTTPStatus.NOT_FOUND, "asset not found")
+                    self._send_error_json(HTTPStatus.NOT_FOUND, "asset not found", send_body=send_body)
                     return
                 guessed = mimetypes.guess_type(asset.name)[0] or "application/octet-stream"
                 body = asset.read_bytes()
                 self._send_headers(HTTPStatus.OK, guessed, len(body))
-                self.wfile.write(body)
+                if send_body:
+                    self.wfile.write(body)
                 return
 
             try:
@@ -512,12 +521,13 @@ def make_handler(root: Path) -> type[BaseHTTPRequestHandler]:
                             "modes": list(MODES),
                             "default_secret_keys": list(DEFAULT_SECRET_KEYS),
                             "default_secret_patterns": list(DEFAULT_SECRET_PATTERNS),
-                        }
+                        },
+                        send_body=send_body,
                     )
                     return
 
                 if route == "/api/cassettes":
-                    self._send_json({"cassettes": scan_cassettes(resolved_root)})
+                    self._send_json({"cassettes": scan_cassettes(resolved_root)}, send_body=send_body)
                     return
 
                 if route == "/api/cassette":
@@ -531,21 +541,22 @@ def make_handler(root: Path) -> type[BaseHTTPRequestHandler]:
                             "cassette": cassette.to_dict(),
                             "verification": cassette.verify().to_dict(),
                             "diagnostics": _entry_diagnostics(cassette),
-                        }
+                        },
+                        send_body=send_body,
                     )
                     return
 
-                self._send_error_json(HTTPStatus.NOT_FOUND, f"unknown route: {route}")
+                self._send_error_json(HTTPStatus.NOT_FOUND, f"unknown route: {route}", send_body=send_body)
             except _ForbiddenError as exc:
-                self._send_error_json(HTTPStatus.FORBIDDEN, str(exc))
+                self._send_error_json(HTTPStatus.FORBIDDEN, str(exc), send_body=send_body)
             except _PayloadTooLargeError as exc:
-                self._send_error_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, str(exc))
+                self._send_error_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, str(exc), send_body=send_body)
             except FileNotFoundError as exc:
-                self._send_error_json(HTTPStatus.NOT_FOUND, str(exc))
+                self._send_error_json(HTTPStatus.NOT_FOUND, str(exc), send_body=send_body)
             except (_BadRequestError, CassetteFormatError) as exc:
-                self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
+                self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc), send_body=send_body)
             except Exception:  # noqa: BLE001 - never leak internal tracebacks
-                self._send_error_json(HTTPStatus.INTERNAL_SERVER_ERROR, "internal server error")
+                self._send_error_json(HTTPStatus.INTERNAL_SERVER_ERROR, "internal server error", send_body=send_body)
 
         def do_POST(self) -> None:  # noqa: N802
             route = urlparse(self.path).path
